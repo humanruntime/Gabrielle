@@ -322,6 +322,7 @@ document.getElementById("sgo").onclick = async () => {
     const body = {message: "Switch on notes", content: b64e(blob)}; if (ex) body.sha = ex.sha;
     await gh("PUT", "d/editor", tok, body);
     token = tok; m("Done. Anyone with the site password can now add notes.");
+    setTimeout(() => { document.getElementById("setup").style.display = "none"; window.history.replaceState(null, "", location.pathname); }, 2500);
   } catch (e) { m("That didn't work (" + e.message + "). Check the key has Contents: Read and write on the Gabrielle repo."); }
 };
 </script>
