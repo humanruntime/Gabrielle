@@ -134,11 +134,14 @@ async function derive(pw) {
   return crypto.subtle.deriveKey({name:"PBKDF2", salt:hex(SALT), iterations:ITER, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, true, ["encrypt","decrypt"]);
 }
 async function fetchDec(name) {
-  const buf = new Uint8Array(await (await fetch("d/" + name)).arrayBuffer());
+  let r;
+  for (let i = 0; i < 3; i++) { r = await fetch("d/" + name + (i ? "?r=" + Date.now() : ""), i ? {cache: "reload"} : {}); if (r.ok) break; await new Promise(z => setTimeout(z, 800 * (i + 1))); }
+  if (!r.ok) throw new Error("load " + r.status);
+  const buf = new Uint8Array(await r.arrayBuffer());
   return crypto.subtle.decrypt({name:"AES-GCM", iv:buf.slice(0,12)}, key, buf.slice(12));
 }
 async function imgUrl(name) {
-  if (!urls.has(name)) urls.set(name, fetchDec(name).then(b => URL.createObjectURL(new Blob([b], {type:"image/jpeg"}))));
+  if (!urls.has(name)) urls.set(name, fetchDec(name).then(b => URL.createObjectURL(new Blob([b], {type:"image/jpeg"}))).catch(e => { urls.delete(name); throw e; }));
   return urls.get(name);
 }
 async function unlock(k) {
@@ -231,7 +234,7 @@ const Z = (() => {
 })();
 async function show(it, p) {
   Z.reset();
-  document.getElementById("big").src = "";
+  document.getElementById("big").removeAttribute("src");
   document.querySelectorAll("#strip img").forEach((el, j) => el.classList.toggle("on", j === p));
   const dl = document.getElementById("dl"); dl.innerHTML = "";
   if (SEC.download && !it.nodl && it.photos[p]) {
@@ -239,7 +242,11 @@ async function show(it, p) {
     b.onclick = async () => { const a = document.createElement("a"); a.href = await imgUrl(it.photos[p].f); a.download = `Gabrielle ${SEC.noun1} No. ${it.num}${it.photos.length > 1 ? "-" + (p + 1) : ""}.jpg`; document.body.appendChild(a); a.click(); a.remove(); };
     dl.appendChild(b);
   }
-  if (it.photos[p]) document.getElementById("big").src = await imgUrl(it.photos[p].f);
+  if (it.photos[p]) {
+    const big = document.getElementById("big"), want = it.photos[p].f; big.dataset.want = want;
+    try { const u = await imgUrl(want); if (big.dataset.want === want) big.src = u; }
+    catch { if (big.dataset.want === want) { const h = document.querySelector(".hint"); h.textContent = "This photo didn't load. Tap Next then Previous to try again."; setTimeout(() => h.textContent = "Tap or click where you want to zoom in. Drag to move around, pinch to zoom further, tap again to zoom out.", 6000); } }
+  }
 }
 function open(i) {
   cur = i; const it = shown[i];
