@@ -49,7 +49,8 @@
   .close { position:fixed; top:12px; right:16px; width:auto; padding:6px 14px; background:#3a3430; z-index:11; }
 .fam h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#8a7a66;margin:1.1em 0 .3em}.fam div{white-space:pre-wrap;line-height:1.5}
 .fam .edit{margin-top:14px;width:auto;padding:8px 16px;background:#5a4a3a;font-size:14px}
-.fam textarea{width:100%;min-height:90px;padding:10px;font:15px/1.5 inherit;border-radius:8px;border:1px solid #5a514a;background:#2b2622;color:#f3efe9}
+.fam textarea{width:100%;min-height:64px;padding:10px;font:15px/1.5 inherit;border-radius:8px;border:1px solid #5a514a;background:#2b2622;color:#f3efe9;margin-top:8px}
+.fam .note{background:#2f2a26;border-radius:8px;padding:8px 10px;margin:6px 0}.fam .stamp{font-size:12px;color:#a89c90;margin-top:4px}.fam .del{background:none;border:0;color:#a89c90;width:auto;padding:0 0 0 8px;margin:0;font-size:12px;text-decoration:underline;cursor:pointer}.fam .empty{color:#8f857b;font-style:italic}.fam .edit{margin-top:6px}
 .fam .row{display:flex;gap:8px}.fam .row button{width:auto;padding:8px 16px;font-size:14px}
 .fam .msg{font-size:13px;color:#c9bfb4;margin-top:8px;min-height:1.2em}
 #setup{display:none;max-width:460px;margin:30px auto;padding:20px;border:1px solid var(--line);border-radius:10px;background:#fff}
@@ -70,11 +71,9 @@
 <div id="app">
   <header><h1>Gabrielle's jewellery</h1><p class="sans">Each piece is labelled with its number. Click any piece to see more photos and its description.</p></header>
   <div class="bar sans"><input type="search" id="q" placeholder="Search by number or description"><span class="count" id="count"></span></div>
-  <div id="setup" class="sans"><h3 style="margin-top:0">Set up editing</h3>
-    <p style="font-size:14px;color:var(--muted)">Paste the GitHub key, then choose the editing password to give Sara and Jane.</p>
+  <div id="setup" class="sans"><h3 style="margin-top:0">Set up adding notes</h3>
+    <p style="font-size:14px;color:var(--muted)">Paste the GitHub key and press Save. You only need to do this once.</p>
     <input type="password" id="stok" placeholder="GitHub key (starts github_pat_)">
-    <input type="password" id="sp1" placeholder="Editing password">
-    <input type="password" id="sp2" placeholder="Editing password again">
     <button id="sgo">Save</button><div id="smsg" style="margin-top:10px;font-size:14px"></div></div>
   <div class="grid sans" id="grid"></div>
 </div>
@@ -88,13 +87,11 @@
       <h2 id="vt"></h2>
       <div class="desc" id="vd"></div>
       <div class="notes" id="vno"></div>
-      <div class="fam"><h3>Gabrielle's wishes</h3><div id="vw"></div><h3>History</h3><div id="vh"></div>
-        <button class="edit" id="ed">Add or edit wishes and history</button>
-        <div id="edbox" style="display:none">
-          <h3>Gabrielle's wishes</h3><textarea id="ew" placeholder="Who Gabrielle wanted this piece to go to"></textarea>
-          <h3>History</h3><textarea id="eh" placeholder="Where it came from, who gave it, family stories"></textarea>
-          <div class="row"><button id="es">Save</button><button id="ec" style="background:#3a3430">Cancel</button></div>
-        </div>
+      <div class="fam">
+        <h3>Gabrielle's wishes</h3><div id="vw"></div>
+        <div class="add"><textarea id="aw" placeholder="Add what Gabrielle wanted for this piece"></textarea><button class="edit" data-f="wishes">Add to wishes</button></div>
+        <h3>History</h3><div id="vh"></div>
+        <div class="add"><textarea id="ah" placeholder="Add where it came from, who gave it, family stories"></textarea><button class="edit" data-f="history">Add to history</button></div>
         <div class="msg" id="em"></div>
       </div>
       <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div>
@@ -121,8 +118,14 @@ async function gh(method, path, tok, body) {
 async function loadNotes() {
   try { const buf = new Uint8Array(await (await fetch("d/notes?t=" + Date.now(), {cache:"no-store"})).arrayBuffer()); notes = JSON.parse(new TextDecoder().decode(await decWith(key, buf))); } catch { notes = {}; }
 }
-const wishes = it => (notes[it.num] && notes[it.num].wishes != null) ? notes[it.num].wishes : (it.wishes || "");
-const history = it => (notes[it.num] && notes[it.num].history != null) ? notes[it.num].history : (it.history || "");
+function entries(it, f) {
+  const n = notes[it.num];
+  if (n && Array.isArray(n[f])) return n[f];
+  if (n && typeof n[f] === "string" && n[f]) return [{text: n[f], by: "", at: ""}];
+  return it[f] ? [{text: it[f], by: "Julia", at: ""}] : [];
+}
+const wishes = it => entries(it, "wishes").map(e => e.text + " " + e.by).join(" ");
+const history = it => entries(it, "history").map(e => e.text + " " + e.by).join(" ");
 const urls = new Map();
 
 async function derive(pw) {
@@ -202,9 +205,8 @@ function open(i) {
   document.getElementById("vt").textContent = it.title;
   document.getElementById("vd").textContent = it.description;
   document.getElementById("vno").textContent = it.notes || "";
-  document.getElementById("vw").textContent = wishes(it) || "Nothing added yet.";
-  document.getElementById("vh").textContent = history(it) || "Nothing added yet.";
-  document.getElementById("edbox").style.display = "none"; document.getElementById("ed").style.display = "";
+  drawNotes(it);
+  document.getElementById("aw").value = ""; document.getElementById("ah").value = "";
   document.getElementById("em").textContent = "";
   const s = document.getElementById("strip"); s.innerHTML = "";
   if (it.photos.length > 1) it.photos.forEach(async (ph, j) => {
@@ -228,56 +230,77 @@ document.addEventListener("keydown", e => {
 });
 
 const em = m => document.getElementById("em").textContent = m;
+const fmt = iso => iso ? new Date(iso).toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"}) : "";
+function drawNotes(it) {
+  for (const [f, id] of [["wishes","vw"],["history","vh"]]) {
+    const box = document.getElementById(id); box.innerHTML = "";
+    const list = entries(it, f);
+    if (!list.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "Nothing added yet."; box.appendChild(e); }
+    list.forEach((n, i) => {
+      const d = document.createElement("div"); d.className = "note";
+      const tx = document.createElement("div"); tx.textContent = n.text; d.appendChild(tx);
+      const st = document.createElement("div"); st.className = "stamp";
+      st.textContent = [n.by && "Added by " + n.by, fmt(n.at)].filter(Boolean).join(", ");
+      const del = document.createElement("button"); del.className = "del"; del.textContent = "remove";
+      del.onclick = () => { if (confirm("Remove this note?")) save(it, f, list => list.splice(i, 1)); };
+      st.appendChild(del); d.appendChild(st); box.appendChild(d);
+    });
+  }
+}
 async function getToken() {
   if (token) return token;
-  const pw = prompt("Editing password (from Julia):"); if (!pw) return null;
   const r = await fetch("d/editor?t=" + Date.now(), {cache:"no-store"});
-  if (!r.ok) throw new Error("Editing hasn't been set up yet.");
-  const b = new Uint8Array(await r.arrayBuffer());
-  try { token = new TextDecoder().decode(await decWith(await pwKey(pw, b.slice(0,16)), b.slice(16))); }
-  catch { throw new Error("That editing password didn't work."); }
+  if (!r.ok) throw new Error("Adding notes hasn't been switched on yet. Please tell Julia.");
+  token = new TextDecoder().decode(await decWith(key, new Uint8Array(await r.arrayBuffer())));
   return token;
 }
-document.getElementById("ed").onclick = async () => {
-  em("");
-  try { if (!await getToken()) return; } catch (e) { em(e.message); return; }
-  const it = shown[cur];
-  document.getElementById("ew").value = wishes(it); document.getElementById("eh").value = history(it);
-  document.getElementById("edbox").style.display = "block"; document.getElementById("ed").style.display = "none";
-};
-document.getElementById("ec").onclick = () => open(cur);
-document.getElementById("es").onclick = async () => {
-  const it = shown[cur], w = document.getElementById("ew").value.trim(), h = document.getElementById("eh").value.trim();
-  const btn = document.getElementById("es"); btn.disabled = true; em("Saving…");
+function myName() {
+  let n = localStorage.getItem("gj-name");
+  if (!n) { n = (prompt("Your name, so everyone can see who added this note:") || "").trim(); if (n) localStorage.setItem("gj-name", n); }
+  return n;
+}
+async function save(it, f, change) {
+  em("Saving…");
+  document.querySelectorAll(".fam button").forEach(b => b.disabled = true);
   try {
+    await getToken();
     for (let attempt = 0; ; attempt++) {
       const cur_ = await gh("GET", "d/notes", token);
       let all = {};
       if (cur_) all = JSON.parse(new TextDecoder().decode(await decWith(key, b64d(cur_.content))));
-      all[it.num] = {wishes: w, history: h, by: new Date().toISOString()};
-      const body = {message: "Update notes for No. " + it.num, content: b64e(await encWith(key, new TextEncoder().encode(JSON.stringify(all))))};
+      const rec = all[it.num] || {};
+      for (const g of ["wishes","history"]) if (!Array.isArray(rec[g])) {
+        if (typeof rec[g] === "string") rec[g] = rec[g] ? [{text: rec[g], by: "", at: ""}] : [];
+        else rec[g] = it[g] ? [{text: it[g], by: "Julia", at: ""}] : [];
+      }
+      change(rec[f]); all[it.num] = rec;
+      const body = {message: "Notes for No. " + it.num, content: b64e(await encWith(key, new TextEncoder().encode(JSON.stringify(all))))};
       if (cur_) body.sha = cur_.sha;
       try { await gh("PUT", "d/notes", token, body); notes = all; break; }
       catch (e) { if ((e.status === 409 || e.status === 422) && attempt < 3) continue; throw e; }
     }
-    open(cur); em("Saved. Everyone will see it within a few minutes.");
-  } catch (e) { em(e.status === 401 || e.status === 403 ? "The GitHub key has expired or been removed. Please tell Julia." : "Couldn't save (" + e.message + "). Please try again."); }
-  btn.disabled = false;
-};
+    drawNotes(it); em("Saved. Everyone will see it within a few minutes.");
+    return true;
+  } catch (e) { em(e.status === 401 || e.status === 403 ? "The GitHub key has expired or been removed. Please tell Julia." : (e.status ? "Couldn't save (" + e.message + "). Please try again." : e.message)); return false; }
+  finally { document.querySelectorAll(".fam button").forEach(b => b.disabled = false); }
+}
+document.querySelectorAll(".fam .edit").forEach(b => b.onclick = async () => {
+  const f = b.dataset.f, ta = document.getElementById(f === "wishes" ? "aw" : "ah"), text = ta.value.trim();
+  if (!text) { em("Type your note in the box first."); return; }
+  const by = myName(); if (!by) { em("Please add your name so others know who wrote it."); return; }
+  if (await save(shown[cur], f, list => list.push({text, by, at: new Date().toISOString()}))) ta.value = "";
+});
 document.getElementById("sgo").onclick = async () => {
   const m = t => document.getElementById("smsg").textContent = t;
-  const tok = document.getElementById("stok").value.trim(), p1 = document.getElementById("sp1").value, p2 = document.getElementById("sp2").value;
-  if (!tok || !p1) return m("Please fill in all three boxes.");
-  if (p1 !== p2) return m("The two passwords don't match.");
+  const tok = document.getElementById("stok").value.trim();
+  if (!tok) return m("Please paste the GitHub key.");
   m("Saving…");
   try {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const ct = await encWith(await pwKey(p1, salt), new TextEncoder().encode(tok));
-    const blob = new Uint8Array(16 + ct.length); blob.set(salt); blob.set(ct, 16);
+    const blob = await encWith(key, new TextEncoder().encode(tok));
     const ex = await gh("GET", "d/editor", tok);
-    const body = {message: "Set up editing", content: b64e(blob)}; if (ex) body.sha = ex.sha;
+    const body = {message: "Switch on notes", content: b64e(blob)}; if (ex) body.sha = ex.sha;
     await gh("PUT", "d/editor", tok, body);
-    token = tok; m("Done. Editing is set up. Give Sara and Jane the editing password.");
+    token = tok; m("Done. Anyone with the site password can now add notes.");
   } catch (e) { m("That didn't work (" + e.message + "). Check the key has Contents: Read and write on the Gabrielle repo."); }
 };
 </script>
