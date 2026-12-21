@@ -59,6 +59,8 @@
 .chips button{width:auto;margin:0;padding:7px 14px;font-size:14px;border-radius:20px;background:#fff;color:var(--ink);border:1px solid var(--line)}
 .chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .wbadge{display:inline-block;margin-left:6px;font-size:12px;color:var(--accent);border:1px solid var(--accent);padding:1px 7px;border-radius:20px}
+#dl button{width:auto;margin-top:12px;padding:9px 16px;font-size:14px;background:#5a4a3a}
+.fam .claimrow{display:flex;gap:8px;margin-top:8px}.fam .claimrow input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid #5a514a;background:#2b2622;color:#f3efe9;font-size:14px}.fam .claimrow button{margin:0;width:auto;padding:8px 14px;font-size:14px;background:#5a4a3a}
 </style>
 </head>
 <body>
@@ -86,19 +88,13 @@
 <div id="view">
   <button class="close sans" id="x">Close ✕</button>
   <div class="wrap sans">
-    <div><div id="bigwrap"><img id="big" alt=""></div><div class="hint">Tap the photo to zoom in, tap again to zoom out.</div><div class="strip" id="strip"></div></div>
+    <div><div id="bigwrap"><img id="big" alt=""></div><div class="hint">Tap the photo to zoom in, tap again to zoom out.</div><div class="strip" id="strip"></div><div id="dl"></div></div>
     <div>
       <span class="num" id="vn"></span>
       <h2 id="vt"></h2>
       <div class="desc" id="vd"></div>
       <div class="notes" id="vno"></div>
-      <div class="fam">
-        <h3>Gabrielle's wishes</h3><div id="vw"></div>
-        <div class="add"><textarea id="aw" placeholder="Add what Gabrielle wanted for this piece"></textarea><button class="edit" data-f="wishes">Add to wishes</button></div>
-        <h3>History</h3><div id="vh"></div>
-        <div class="add"><textarea id="ah" placeholder="Add where it came from, who gave it, family stories"></textarea><button class="edit" data-f="history">Add to history</button></div>
-        <div class="msg" id="em"></div>
-      </div>
+      <div class="fam"><div id="fields"></div><div class="msg" id="em"></div></div>
       <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div>
     </div>
   </div>
@@ -107,7 +103,7 @@
 <script>
 const SALT = "ff99361d461c13179a0c5c8e8cf11ef8", ITER = 600000, SK = "k:" + location.pathname.replace(/[^/]*$/, "");
 const hex = h => new Uint8Array(h.match(/../g).map(b => parseInt(b, 16)));
-const REPO = "humanruntime/Gabrielle", DIR = "jewellery";
+const REPO = "humanruntime/Gabrielle", DIR = "jewellery", SEC = {"fields": [{"key": "wishes", "label": "Gabrielle's wishes", "placeholder": "Add what Gabrielle wanted for this piece", "button": "Add to wishes"}, {"key": "history", "label": "History", "placeholder": "Add where it came from, who gave it, family stories", "button": "Add to history"}], "flag": {"field": "wishes", "label": "Has wishes", "badge": "Wishes added"}, "groups": [["All", ""], ["Earrings", "earring"], ["Necklaces", "necklace|chain|set"], ["Bracelets", "bracelet"], ["Brooches", "brooch|pin"], ["Pendants", "pendant"], ["Rings", "ring\\b", "earring"], ["Watches", "watch"], ["Other", "^(?!.*(earring|necklace|chain|set|bracelet|brooch|pin|pendant|ring\\b|watch))"]], "download": false, "noun1": "jewellery"};
 let key, items = [], shown = [], cur = -1, notes = {}, token = null;
 const b64e = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const b64d = s => Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0));
@@ -129,8 +125,7 @@ function entries(it, f) {
   if (n && typeof n[f] === "string" && n[f]) return [{text: n[f], by: "", at: ""}];
   return it[f] ? [{text: it[f], by: "Julia", at: ""}] : [];
 }
-const wishes = it => entries(it, "wishes").map(e => e.text + " " + e.by).join(" ");
-const history = it => entries(it, "history").map(e => e.text + " " + e.by).join(" ");
+const allNotes = it => SEC.fields.map(f => entries(it, f.key).map(e => e.text + " " + e.by).join(" ")).join(" ");
 const urls = new Map();
 
 async function derive(pw) {
@@ -176,27 +171,26 @@ document.getElementById("f").onsubmit = async e => {
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const numSort = (a, b) => (parseFloat(a.num) - parseFloat(b.num)) || String(a.num).localeCompare(String(b.num), undefined, {numeric:true});
 
-const GROUPS = [["All", () => true], ["Earrings", c => /earring/i.test(c)], ["Necklaces", c => /necklace|chain|set/i.test(c)], ["Bracelets", c => /bracelet/i.test(c)],
-  ["Brooches", c => /brooch|pin/i.test(c)], ["Pendants", c => /pendant/i.test(c)], ["Rings", c => /ring\b/i.test(c) && !/earring/i.test(c)], ["Watches", c => /watch/i.test(c)],
-  ["Other", c => !/earring|necklace|chain|set|bracelet|brooch|pin|pendant|ring\b|watch/i.test(c)]];
-let group = "All", onlyWishes = false; const CHIPS = true;
-const hasWishes = it => entries(it, "wishes").length > 0;
+const GROUPS = SEC.groups.map(([n, re, not]) => [n, c => new RegExp(re, "i").test(c) && !(not && new RegExp(not, "i").test(c))]);
+let group = "All", onlyWishes = false;
+const hasWishes = it => SEC.flag ? entries(it, SEC.flag.field).length > 0 : false;
 function chips() {
   const box = document.getElementById("chips"); box.innerHTML = "";
   for (const [name] of GROUPS) {
     const b = document.createElement("button"); b.textContent = name; b.className = name === group ? "on" : "";
     b.onclick = () => { group = name; chips(); render(); }; box.appendChild(b);
   }
-  const w = document.createElement("button"); w.textContent = "Has wishes"; w.className = onlyWishes ? "on" : "";
+  if (!SEC.flag) return;
+  const w = document.createElement("button"); w.textContent = SEC.flag.label; w.className = onlyWishes ? "on" : "";
   w.onclick = () => { onlyWishes = !onlyWishes; chips(); render(); }; box.appendChild(w);
 }
 function render() {
-  if (CHIPS && !document.getElementById("chips").children.length) chips();
+  if ((SEC.groups.length > 1 || SEC.flag) && !document.getElementById("chips").children.length) chips();
   const inGroup = GROUPS.find(g => g[0] === group)[1];
   const q = document.getElementById("q").value.trim().toLowerCase();
   shown = items.slice().sort(numSort).filter(it => inGroup(it.category || "") && (!onlyWishes || hasWishes(it))).filter(it => !q ||
     String(it.num).toLowerCase() === q || String(it.num).toLowerCase().startsWith(q) ||
-    [it.title, it.description, it.category, it.notes, wishes(it), history(it)].join(" ").toLowerCase().includes(q));
+    [it.title, it.description, it.category, it.notes, allNotes(it)].join(" ").toLowerCase().includes(q));
   document.getElementById("count").textContent = `${shown.length} of ${items.length} pieces`;
   const g = document.getElementById("grid"); g.innerHTML = "";
   const io = new IntersectionObserver(es => es.forEach(async e => {
@@ -205,7 +199,7 @@ function render() {
   }), {rootMargin:"400px"});
   shown.forEach((it, i) => {
     const c = document.createElement("div"); c.className = "card";
-    c.innerHTML = `<img class="thumb" alt=""><div class="meta"><span class="num">No. ${esc(it.num)}</span><div class="title">${esc(it.title)}</div>${hasWishes(it) ? '<span class="wbadge">Wishes added</span>' : ""}</div>`;
+    c.innerHTML = `<img class="thumb" alt=""><div class="meta"><span class="num">No. ${esc(it.num)}</span><div class="title">${esc(it.title)}</div>${hasWishes(it) ? '<span class="wbadge">' + esc(SEC.flag.badge) + '</span>' : ""}</div>`;
     const im = c.querySelector("img");
     if (it.photos[0]) { im.dataset.n = it.photos[0].t; io.observe(im); }
     c.onclick = () => open(i); g.appendChild(c);
@@ -218,6 +212,12 @@ async function show(it, p) {
   document.getElementById("bigwrap").classList.remove("zoom");
   document.getElementById("big").src = "";
   document.querySelectorAll("#strip img").forEach((el, j) => el.classList.toggle("on", j === p));
+  const dl = document.getElementById("dl"); dl.innerHTML = "";
+  if (SEC.download && !it.nodl && it.photos[p]) {
+    const b = document.createElement("button"); b.textContent = "Download for printing";
+    b.onclick = async () => { const a = document.createElement("a"); a.href = await imgUrl(it.photos[p].f); a.download = `Gabrielle ${SEC.noun1} No. ${it.num}${it.photos.length > 1 ? "-" + (p + 1) : ""}.jpg`; document.body.appendChild(a); a.click(); a.remove(); };
+    dl.appendChild(b);
+  }
   if (it.photos[p]) document.getElementById("big").src = await imgUrl(it.photos[p].f);
 }
 function open(i) {
@@ -227,7 +227,6 @@ function open(i) {
   document.getElementById("vd").textContent = it.description;
   document.getElementById("vno").textContent = it.notes || "";
   drawNotes(it);
-  document.getElementById("aw").value = ""; document.getElementById("ah").value = "";
   document.getElementById("em").textContent = "";
   const s = document.getElementById("strip"); s.innerHTML = "";
   if (it.photos.length > 1) it.photos.forEach(async (ph, j) => {
@@ -253,20 +252,42 @@ document.addEventListener("keydown", e => {
 const em = m => document.getElementById("em").textContent = m;
 const fmt = iso => iso ? new Date(iso).toLocaleDateString("en-GB", {day:"numeric", month:"short", year:"numeric"}) : "";
 function drawNotes(it) {
-  for (const [f, id] of [["wishes","vw"],["history","vh"]]) {
-    const box = document.getElementById(id); box.innerHTML = "";
-    const list = entries(it, f);
-    if (!list.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "Nothing added yet."; box.appendChild(e); }
+  const root = document.getElementById("fields"); root.innerHTML = "";
+  for (const F of SEC.fields) {
+    const h = document.createElement("h3"); h.textContent = F.label; root.appendChild(h);
+    const box = document.createElement("div"); root.appendChild(box);
+    const list = entries(it, F.key);
+    if (!list.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = F.empty || "Nothing added yet."; box.appendChild(e); }
     list.forEach((n, i) => {
       const d = document.createElement("div"); d.className = "note";
-      const tx = document.createElement("div"); tx.textContent = n.text; d.appendChild(tx);
+      if (F.kind === "claim") { const w = document.createElement("div"); w.textContent = (n.by || "Someone") + " would like the original"; d.appendChild(w); }
+      if (n.text) { const tx = document.createElement("div"); tx.textContent = n.text; if (F.kind === "claim") tx.className = "stamp"; d.appendChild(tx); }
       const st = document.createElement("div"); st.className = "stamp";
-      st.textContent = [n.by && "Added by " + n.by, fmt(n.at)].filter(Boolean).join(", ");
+      st.textContent = [F.kind !== "claim" && n.by && "Added by " + n.by, fmt(n.at)].filter(Boolean).join(", ");
       const del = document.createElement("button"); del.className = "del"; del.textContent = "remove";
-      del.onclick = () => { if (confirm("Remove this note?")) save(it, f, list => list.splice(i, 1)); };
+      del.onclick = () => { if (confirm("Remove this?")) save(it, F.key, list => list.splice(i, 1)); };
       st.appendChild(del); d.appendChild(st); box.appendChild(d);
     });
+    const add = document.createElement("div");
+    if (F.kind === "claim") {
+      add.className = "claimrow";
+      const inp = document.createElement("input"); inp.placeholder = F.placeholder || "Message (optional)";
+      const b = document.createElement("button"); b.textContent = F.button;
+      b.onclick = () => addNote(it, F.key, inp, true); add.append(inp, b);
+    } else {
+      add.className = "add";
+      const ta = document.createElement("textarea"); ta.placeholder = F.placeholder || "";
+      const b = document.createElement("button"); b.className = "edit"; b.textContent = F.button;
+      b.onclick = () => addNote(it, F.key, ta, false); add.append(ta, b);
+    }
+    root.appendChild(add);
   }
+}
+async function addNote(it, key, el, optional) {
+  const text = el.value.trim();
+  if (!text && !optional) { em("Type your note in the box first."); return; }
+  const by = myName(); if (!by) { em("Please add your name so others know who it is."); return; }
+  if (await save(it, key, list => list.push({text, by, at: new Date().toISOString()}))) el.value = "";
 }
 async function getToken() {
   if (token) return token;
@@ -277,7 +298,7 @@ async function getToken() {
 }
 function myName() {
   let n = localStorage.getItem("gj-name");
-  if (!n) { n = (prompt("Your name, so everyone can see who added this note:") || "").trim(); if (n) localStorage.setItem("gj-name", n); }
+  if (!n) { n = (prompt("Your name, so everyone can see who added this:") || "").trim(); if (n) localStorage.setItem("gj-name", n); }
   return n;
 }
 async function save(it, f, change) {
@@ -290,7 +311,7 @@ async function save(it, f, change) {
       let all = {};
       if (cur_) all = JSON.parse(new TextDecoder().decode(await decWith(key, b64d(cur_.content))));
       const rec = all[it.num] || {};
-      for (const g of ["wishes","history"]) if (!Array.isArray(rec[g])) {
+      for (const g of SEC.fields.map(f => f.key)) if (!Array.isArray(rec[g])) {
         if (typeof rec[g] === "string") rec[g] = rec[g] ? [{text: rec[g], by: "", at: ""}] : [];
         else rec[g] = it[g] ? [{text: it[g], by: "Julia", at: ""}] : [];
       }
@@ -305,12 +326,6 @@ async function save(it, f, change) {
   } catch (e) { em(e.status === 401 || e.status === 403 ? "The GitHub key has expired or been removed. Please tell Julia." : (e.status ? "Couldn't save (" + e.message + "). Please try again." : e.message)); return false; }
   finally { document.querySelectorAll(".fam button").forEach(b => b.disabled = false); }
 }
-document.querySelectorAll(".fam .edit").forEach(b => b.onclick = async () => {
-  const f = b.dataset.f, ta = document.getElementById(f === "wishes" ? "aw" : "ah"), text = ta.value.trim();
-  if (!text) { em("Type your note in the box first."); return; }
-  const by = myName(); if (!by) { em("Please add your name so others know who wrote it."); return; }
-  if (await save(shown[cur], f, list => list.push({text, by, at: new Date().toISOString()}))) ta.value = "";
-});
 document.getElementById("sgo").onclick = async () => {
   const m = t => document.getElementById("smsg").textContent = t;
   const tok = document.getElementById("stok").value.trim();
