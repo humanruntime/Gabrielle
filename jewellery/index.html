@@ -48,6 +48,12 @@
   .nav button { margin:0; background:#3a3430; }
   .close { position:fixed; top:12px; right:16px; width:auto; padding:6px 14px; background:#3a3430; z-index:11; }
 .fam h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#8a7a66;margin:1.1em 0 .3em}.fam div{white-space:pre-wrap;line-height:1.5}
+.fam .edit{margin-top:14px;width:auto;padding:8px 16px;background:#5a4a3a;font-size:14px}
+.fam textarea{width:100%;min-height:90px;padding:10px;font:15px/1.5 inherit;border-radius:8px;border:1px solid #5a514a;background:#2b2622;color:#f3efe9}
+.fam .row{display:flex;gap:8px}.fam .row button{width:auto;padding:8px 16px;font-size:14px}
+.fam .msg{font-size:13px;color:#c9bfb4;margin-top:8px;min-height:1.2em}
+#setup{display:none;max-width:460px;margin:30px auto;padding:20px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#setup input{width:100%;padding:10px;margin:6px 0;font-size:15px;border:1px solid var(--line);border-radius:8px}
 </style>
 </head>
 <body>
@@ -64,6 +70,12 @@
 <div id="app">
   <header><h1>Gabrielle's jewellery</h1><p class="sans">Each piece is labelled with its number. Click any piece to see more photos and its description.</p></header>
   <div class="bar sans"><input type="search" id="q" placeholder="Search by number or description"><span class="count" id="count"></span></div>
+  <div id="setup" class="sans"><h3 style="margin-top:0">Set up editing</h3>
+    <p style="font-size:14px;color:var(--muted)">Paste the GitHub key, then choose the editing password to give Sara and Jane.</p>
+    <input type="password" id="stok" placeholder="GitHub key (starts github_pat_)">
+    <input type="password" id="sp1" placeholder="Editing password">
+    <input type="password" id="sp2" placeholder="Editing password again">
+    <button id="sgo">Save</button><div id="smsg" style="margin-top:10px;font-size:14px"></div></div>
   <div class="grid sans" id="grid"></div>
 </div>
 
@@ -76,7 +88,15 @@
       <h2 id="vt"></h2>
       <div class="desc" id="vd"></div>
       <div class="notes" id="vno"></div>
-      <div class="fam"><h3>Gabrielle's wishes</h3><div id="vw"></div><h3>History</h3><div id="vh"></div></div>
+      <div class="fam"><h3>Gabrielle's wishes</h3><div id="vw"></div><h3>History</h3><div id="vh"></div>
+        <button class="edit" id="ed">Add or edit wishes and history</button>
+        <div id="edbox" style="display:none">
+          <h3>Gabrielle's wishes</h3><textarea id="ew" placeholder="Who Gabrielle wanted this piece to go to"></textarea>
+          <h3>History</h3><textarea id="eh" placeholder="Where it came from, who gave it, family stories"></textarea>
+          <div class="row"><button id="es">Save</button><button id="ec" style="background:#3a3430">Cancel</button></div>
+        </div>
+        <div class="msg" id="em"></div>
+      </div>
       <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div>
     </div>
   </div>
@@ -85,12 +105,29 @@
 <script>
 const SALT = "ff99361d461c13179a0c5c8e8cf11ef8", ITER = 600000, SK = "k:" + location.pathname.replace(/[^/]*$/, "");
 const hex = h => new Uint8Array(h.match(/../g).map(b => parseInt(b, 16)));
-let key, items = [], shown = [], cur = -1;
+const REPO = "humanruntime/Gabrielle", DIR = "jewellery";
+let key, items = [], shown = [], cur = -1, notes = {}, token = null;
+const b64e = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const b64d = s => Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0));
+async function encWith(k, bytes) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, k, bytes)); const o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return o; }
+async function decWith(k, buf) { return new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM", iv:buf.slice(0,12)}, k, buf.slice(12))); }
+async function pwKey(pw, salt) { const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:ITER, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]); }
+async function gh(method, path, tok, body) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${DIR}/${path}`, {method, cache:"no-store", headers:{Authorization:"Bearer " + tok, Accept:"application/vnd.github+json"}, body: body && JSON.stringify(body)});
+  if (r.status === 404 && method === "GET") return null;
+  if (!r.ok) { const e = new Error("GitHub " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+async function loadNotes() {
+  try { const buf = new Uint8Array(await (await fetch("d/notes?t=" + Date.now(), {cache:"no-store"})).arrayBuffer()); notes = JSON.parse(new TextDecoder().decode(await decWith(key, buf))); } catch { notes = {}; }
+}
+const wishes = it => (notes[it.num] && notes[it.num].wishes != null) ? notes[it.num].wishes : (it.wishes || "");
+const history = it => (notes[it.num] && notes[it.num].history != null) ? notes[it.num].history : (it.history || "");
 const urls = new Map();
 
 async function derive(pw) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({name:"PBKDF2", salt:hex(SALT), iterations:ITER, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, true, ["decrypt"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt:hex(SALT), iterations:ITER, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, true, ["encrypt","decrypt"]);
 }
 async function fetchDec(name) {
   const buf = new Uint8Array(await (await fetch("d/" + name)).arrayBuffer());
@@ -103,11 +140,13 @@ async function imgUrl(name) {
 async function unlock(k) {
   key = k;
   items = JSON.parse(new TextDecoder().decode(await fetchDec("catalogue")));
+  await loadNotes();
   const raw = await crypto.subtle.exportKey("raw", key);
   sessionStorage.setItem(SK, btoa(String.fromCharCode(...new Uint8Array(raw))));
   document.getElementById("lock").style.display = "none";
   document.getElementById("app").style.display = "block";
   render();
+  if (location.hash === "#setup") document.getElementById("setup").style.display = "block";
 }
 
 document.getElementById("f").onsubmit = async e => {
@@ -121,7 +160,7 @@ document.getElementById("f").onsubmit = async e => {
 (async () => {
   const s = sessionStorage.getItem(SK); if (!s) return;
   try {
-    const k = await crypto.subtle.importKey("raw", Uint8Array.from(atob(s), c => c.charCodeAt(0)), "AES-GCM", true, ["decrypt"]);
+    const k = await crypto.subtle.importKey("raw", Uint8Array.from(atob(s), c => c.charCodeAt(0)), "AES-GCM", true, ["encrypt","decrypt"]);
     await unlock(k);
   } catch { sessionStorage.removeItem(SK); }
 })();
@@ -133,7 +172,7 @@ function render() {
   const q = document.getElementById("q").value.trim().toLowerCase();
   shown = items.slice().sort(numSort).filter(it => !q ||
     String(it.num).toLowerCase() === q || String(it.num).toLowerCase().startsWith(q) ||
-    [it.title, it.description, it.category, it.notes, it.wishes, it.history].join(" ").toLowerCase().includes(q));
+    [it.title, it.description, it.category, it.notes, wishes(it), history(it)].join(" ").toLowerCase().includes(q));
   document.getElementById("count").textContent = `${shown.length} of ${items.length} pieces`;
   const g = document.getElementById("grid"); g.innerHTML = "";
   const io = new IntersectionObserver(es => es.forEach(async e => {
@@ -163,8 +202,10 @@ function open(i) {
   document.getElementById("vt").textContent = it.title;
   document.getElementById("vd").textContent = it.description;
   document.getElementById("vno").textContent = it.notes || "";
-  document.getElementById("vw").textContent = it.wishes || "Nothing added yet.";
-  document.getElementById("vh").textContent = it.history || "Nothing added yet.";
+  document.getElementById("vw").textContent = wishes(it) || "Nothing added yet.";
+  document.getElementById("vh").textContent = history(it) || "Nothing added yet.";
+  document.getElementById("edbox").style.display = "none"; document.getElementById("ed").style.display = "";
+  document.getElementById("em").textContent = "";
   const s = document.getElementById("strip"); s.innerHTML = "";
   if (it.photos.length > 1) it.photos.forEach(async (ph, j) => {
     const t = document.createElement("img"); t.onclick = () => show(it, j); s.appendChild(t);
@@ -180,10 +221,65 @@ document.getElementById("prev").onclick = () => open((cur - 1 + shown.length) % 
 document.getElementById("next").onclick = () => open((cur + 1) % shown.length);
 document.addEventListener("keydown", e => {
   if (document.getElementById("view").style.display !== "block") return;
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
   if (e.key === "Escape") close();
   if (e.key === "ArrowLeft") document.getElementById("prev").click();
   if (e.key === "ArrowRight") document.getElementById("next").click();
 });
+
+const em = m => document.getElementById("em").textContent = m;
+async function getToken() {
+  if (token) return token;
+  const pw = prompt("Editing password (from Julia):"); if (!pw) return null;
+  const r = await fetch("d/editor?t=" + Date.now(), {cache:"no-store"});
+  if (!r.ok) throw new Error("Editing hasn't been set up yet.");
+  const b = new Uint8Array(await r.arrayBuffer());
+  try { token = new TextDecoder().decode(await decWith(await pwKey(pw, b.slice(0,16)), b.slice(16))); }
+  catch { throw new Error("That editing password didn't work."); }
+  return token;
+}
+document.getElementById("ed").onclick = async () => {
+  em("");
+  try { if (!await getToken()) return; } catch (e) { em(e.message); return; }
+  const it = shown[cur];
+  document.getElementById("ew").value = wishes(it); document.getElementById("eh").value = history(it);
+  document.getElementById("edbox").style.display = "block"; document.getElementById("ed").style.display = "none";
+};
+document.getElementById("ec").onclick = () => open(cur);
+document.getElementById("es").onclick = async () => {
+  const it = shown[cur], w = document.getElementById("ew").value.trim(), h = document.getElementById("eh").value.trim();
+  const btn = document.getElementById("es"); btn.disabled = true; em("Saving…");
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const cur_ = await gh("GET", "d/notes", token);
+      let all = {};
+      if (cur_) all = JSON.parse(new TextDecoder().decode(await decWith(key, b64d(cur_.content))));
+      all[it.num] = {wishes: w, history: h, by: new Date().toISOString()};
+      const body = {message: "Update notes for No. " + it.num, content: b64e(await encWith(key, new TextEncoder().encode(JSON.stringify(all))))};
+      if (cur_) body.sha = cur_.sha;
+      try { await gh("PUT", "d/notes", token, body); notes = all; break; }
+      catch (e) { if ((e.status === 409 || e.status === 422) && attempt < 3) continue; throw e; }
+    }
+    open(cur); em("Saved. Everyone will see it within a few minutes.");
+  } catch (e) { em(e.status === 401 || e.status === 403 ? "The GitHub key has expired or been removed. Please tell Julia." : "Couldn't save (" + e.message + "). Please try again."); }
+  btn.disabled = false;
+};
+document.getElementById("sgo").onclick = async () => {
+  const m = t => document.getElementById("smsg").textContent = t;
+  const tok = document.getElementById("stok").value.trim(), p1 = document.getElementById("sp1").value, p2 = document.getElementById("sp2").value;
+  if (!tok || !p1) return m("Please fill in all three boxes.");
+  if (p1 !== p2) return m("The two passwords don't match.");
+  m("Saving…");
+  try {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const ct = await encWith(await pwKey(p1, salt), new TextEncoder().encode(tok));
+    const blob = new Uint8Array(16 + ct.length); blob.set(salt); blob.set(ct, 16);
+    const ex = await gh("GET", "d/editor", tok);
+    const body = {message: "Set up editing", content: b64e(blob)}; if (ex) body.sha = ex.sha;
+    await gh("PUT", "d/editor", tok, body);
+    token = tok; m("Done. Editing is set up. Give Sara and Jane the editing password.");
+  } catch (e) { m("That didn't work (" + e.message + "). Check the key has Contents: Read and write on the Gabrielle repo."); }
+};
 </script>
 </body>
 </html>
