@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, noimageindex">
+<meta name="referrer" content="no-referrer">
+<title>Private</title>
+<style>
+  :root { --bg:#faf8f5; --ink:#2b2724; --muted:#7a716a; --line:#e6e0d8; --card:#fff; --accent:#8a6d4b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Georgia, "Times New Roman", serif; }
+  .sans { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  #lock { min-height:100vh; display:grid; place-items:center; padding:24px; }
+  #lock form { width:100%; max-width:340px; text-align:center; }
+  #lock h1 { font-weight:normal; font-size:26px; margin:0 0 6px; }
+  #lock p { color:var(--muted); margin:0 0 22px; font-size:15px; }
+  input[type=password], input[type=search] { width:100%; padding:12px 14px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  button { margin-top:12px; width:100%; padding:12px; font-size:16px; border:0; border-radius:8px; background:var(--ink); color:#fff; cursor:pointer; }
+  #err { color:#a33; min-height:1.5em; margin-top:10px; font-size:14px; }
+  #app { display:none; max-width:1200px; margin:0 auto; padding:28px 20px 60px; }
+  header h1 { font-weight:normal; font-size:30px; margin:0; }
+  header p { color:var(--muted); margin:4px 0 20px; }
+  .bar { display:flex; gap:12px; align-items:center; margin-bottom:22px; flex-wrap:wrap; }
+  .bar input { flex:1 1 260px; }
+  .count { color:var(--muted); font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; cursor:pointer; transition:box-shadow .15s; }
+  .card:hover { box-shadow:0 4px 18px rgba(0,0,0,.08); }
+  .thumb { aspect-ratio:1; background:#f0ece6; display:block; width:100%; object-fit:cover; }
+  .meta { padding:10px 12px 12px; }
+  .num { display:inline-block; font-size:12px; letter-spacing:.04em; color:#fff; background:var(--accent); padding:2px 8px; border-radius:20px; }
+  .title { margin-top:6px; font-size:15px; }
+  #view { position:fixed; inset:0; background:rgba(25,22,20,.94); display:none; z-index:10; overflow:auto; }
+  #view .wrap { max-width:1100px; margin:0 auto; padding:20px; display:grid; grid-template-columns: minmax(0,3fr) minmax(260px,2fr); gap:24px; color:#f3efe9; }
+  @media (max-width:800px){ #view .wrap { grid-template-columns:1fr; } }
+  #big { width:100%; max-height:78vh; object-fit:contain; background:#111; border-radius:8px; cursor:zoom-in; display:block; }
+  #bigwrap.zoom { max-height:78vh; overflow:auto; border-radius:8px; background:#111; }
+  #bigwrap.zoom #big { width:auto; max-width:none; max-height:none; cursor:zoom-out; }
+  .hint { color:#9c9188; font-size:13px; margin-top:6px; }
+  .strip { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .strip img { width:64px; height:64px; object-fit:cover; border-radius:6px; cursor:pointer; opacity:.6; border:2px solid transparent; }
+  .strip img.on { opacity:1; border-color:#f3efe9; }
+  #view h2 { font-weight:normal; font-size:26px; margin:8px 0 12px; }
+  #view .desc { white-space:pre-wrap; color:#e4ddd4; }
+  #view .notes { margin-top:16px; color:#b9afa4; font-size:14px; white-space:pre-wrap; }
+  .nav { display:flex; gap:8px; margin-top:22px; }
+  .nav button { margin:0; background:#3a3430; }
+  .close { position:fixed; top:12px; right:16px; width:auto; padding:6px 14px; background:#3a3430; z-index:11; }
+.fam h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:#8a7a66;margin:1.1em 0 .3em}.fam div{white-space:pre-wrap;line-height:1.5}
+</style>
+</head>
+<body>
+<div id="lock">
+  <form id="f">
+    <h1>Gabrielle's jewellery</h1>
+    <p class="sans">Please enter the password you were given.</p>
+    <input type="password" id="pw" autocomplete="current-password" autofocus>
+    <button class="sans" id="go">Open</button>
+    <div id="err" class="sans"></div>
+  </form>
+</div>
+
+<div id="app">
+  <header><h1>Gabrielle's jewellery</h1><p class="sans">Each piece is labelled with its number. Click any piece to see more photos and its description.</p></header>
+  <div class="bar sans"><input type="search" id="q" placeholder="Search by number or description"><span class="count" id="count"></span></div>
+  <div class="grid sans" id="grid"></div>
+</div>
+
+<div id="view">
+  <button class="close sans" id="x">Close ✕</button>
+  <div class="wrap sans">
+    <div><div id="bigwrap"><img id="big" alt=""></div><div class="hint">Tap the photo to zoom in, tap again to zoom out.</div><div class="strip" id="strip"></div></div>
+    <div>
+      <span class="num" id="vn"></span>
+      <h2 id="vt"></h2>
+      <div class="desc" id="vd"></div>
+      <div class="notes" id="vno"></div>
+      <div class="fam"><h3>Gabrielle's wishes</h3><div id="vw"></div><h3>History</h3><div id="vh"></div></div>
+      <div class="nav"><button id="prev">← Previous</button><button id="next">Next →</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SALT = "ff99361d461c13179a0c5c8e8cf11ef8", ITER = 600000, SK = "k:" + location.pathname.replace(/[^/]*$/, "");
+const hex = h => new Uint8Array(h.match(/../g).map(b => parseInt(b, 16)));
+let key, items = [], shown = [], cur = -1;
+const urls = new Map();
+
+async function derive(pw) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt:hex(SALT), iterations:ITER, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, true, ["decrypt"]);
+}
+async function fetchDec(name) {
+  const buf = new Uint8Array(await (await fetch("d/" + name)).arrayBuffer());
+  return crypto.subtle.decrypt({name:"AES-GCM", iv:buf.slice(0,12)}, key, buf.slice(12));
+}
+async function imgUrl(name) {
+  if (!urls.has(name)) urls.set(name, fetchDec(name).then(b => URL.createObjectURL(new Blob([b], {type:"image/jpeg"}))));
+  return urls.get(name);
+}
+async function unlock(k) {
+  key = k;
+  items = JSON.parse(new TextDecoder().decode(await fetchDec("catalogue")));
+  const raw = await crypto.subtle.exportKey("raw", key);
+  sessionStorage.setItem(SK, btoa(String.fromCharCode(...new Uint8Array(raw))));
+  document.getElementById("lock").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  render();
+}
+
+document.getElementById("f").onsubmit = async e => {
+  e.preventDefault();
+  const err = document.getElementById("err"), btn = document.getElementById("go");
+  err.textContent = ""; btn.textContent = "Opening…"; btn.disabled = true;
+  try { await unlock(await derive(document.getElementById("pw").value)); }
+  catch { err.textContent = "That password didn't work. Please try again."; }
+  btn.textContent = "Open"; btn.disabled = false;
+};
+(async () => {
+  const s = sessionStorage.getItem(SK); if (!s) return;
+  try {
+    const k = await crypto.subtle.importKey("raw", Uint8Array.from(atob(s), c => c.charCodeAt(0)), "AES-GCM", true, ["decrypt"]);
+    await unlock(k);
+  } catch { sessionStorage.removeItem(SK); }
+})();
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const numSort = (a, b) => (parseFloat(a.num) - parseFloat(b.num)) || String(a.num).localeCompare(String(b.num), undefined, {numeric:true});
+
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  shown = items.slice().sort(numSort).filter(it => !q ||
+    String(it.num).toLowerCase() === q || String(it.num).toLowerCase().startsWith(q) ||
+    [it.title, it.description, it.category, it.notes, it.wishes, it.history].join(" ").toLowerCase().includes(q));
+  document.getElementById("count").textContent = `${shown.length} of ${items.length} pieces`;
+  const g = document.getElementById("grid"); g.innerHTML = "";
+  const io = new IntersectionObserver(es => es.forEach(async e => {
+    if (!e.isIntersecting) return; io.unobserve(e.target);
+    e.target.src = await imgUrl(e.target.dataset.n);
+  }), {rootMargin:"400px"});
+  shown.forEach((it, i) => {
+    const c = document.createElement("div"); c.className = "card";
+    c.innerHTML = `<img class="thumb" alt=""><div class="meta"><span class="num">No. ${esc(it.num)}</span><div class="title">${esc(it.title)}</div></div>`;
+    const im = c.querySelector("img");
+    if (it.photos[0]) { im.dataset.n = it.photos[0].t; io.observe(im); }
+    c.onclick = () => open(i); g.appendChild(c);
+  });
+}
+document.getElementById("q").oninput = render;
+
+document.getElementById("big").onclick = () => document.getElementById("bigwrap").classList.toggle("zoom");
+async function show(it, p) {
+  document.getElementById("bigwrap").classList.remove("zoom");
+  document.getElementById("big").src = "";
+  document.querySelectorAll("#strip img").forEach((el, j) => el.classList.toggle("on", j === p));
+  if (it.photos[p]) document.getElementById("big").src = await imgUrl(it.photos[p].f);
+}
+function open(i) {
+  cur = i; const it = shown[i];
+  document.getElementById("vn").textContent = "No. " + it.num;
+  document.getElementById("vt").textContent = it.title;
+  document.getElementById("vd").textContent = it.description;
+  document.getElementById("vno").textContent = it.notes || "";
+  document.getElementById("vw").textContent = it.wishes || "Nothing added yet.";
+  document.getElementById("vh").textContent = it.history || "Nothing added yet.";
+  const s = document.getElementById("strip"); s.innerHTML = "";
+  if (it.photos.length > 1) it.photos.forEach(async (ph, j) => {
+    const t = document.createElement("img"); t.onclick = () => show(it, j); s.appendChild(t);
+    t.src = await imgUrl(ph.t); if (j === 0) t.classList.add("on");
+  });
+  document.getElementById("view").style.display = "block";
+  document.body.style.overflow = "hidden";
+  show(it, 0);
+}
+function close() { document.getElementById("view").style.display = "none"; document.body.style.overflow = ""; }
+document.getElementById("x").onclick = close;
+document.getElementById("prev").onclick = () => open((cur - 1 + shown.length) % shown.length);
+document.getElementById("next").onclick = () => open((cur + 1) % shown.length);
+document.addEventListener("keydown", e => {
+  if (document.getElementById("view").style.display !== "block") return;
+  if (e.key === "Escape") close();
+  if (e.key === "ArrowLeft") document.getElementById("prev").click();
+  if (e.key === "ArrowRight") document.getElementById("next").click();
+});
+</script>
+</body>
+</html>
