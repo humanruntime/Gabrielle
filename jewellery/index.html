@@ -55,6 +55,10 @@
 .fam .msg{font-size:13px;color:#c9bfb4;margin-top:8px;min-height:1.2em}
 #setup{display:none;max-width:460px;margin:30px auto;padding:20px;border:1px solid var(--line);border-radius:10px;background:#fff}
 #setup input{width:100%;padding:10px;margin:6px 0;font-size:15px;border:1px solid var(--line);border-radius:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 22px}
+.chips button{width:auto;margin:0;padding:7px 14px;font-size:14px;border-radius:20px;background:#fff;color:var(--ink);border:1px solid var(--line)}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.wbadge{display:inline-block;margin-left:6px;font-size:12px;color:var(--accent);border:1px solid var(--accent);padding:1px 7px;border-radius:20px}
 </style>
 </head>
 <body>
@@ -70,7 +74,8 @@
 
 <div id="app">
   <header><h1>Gabrielle's jewellery</h1><p class="sans">Each piece is labelled with its number. Click any piece to see more photos and its description.</p></header>
-  <div class="bar sans"><input type="search" id="q" placeholder="Search by number or description"><span class="count" id="count"></span></div>
+  <div class="bar sans"><input type="search" id="q" placeholder="Search by number or word, e.g. amber, pearl, broken"><span class="count" id="count"></span></div>
+  <div class="chips sans" id="chips"></div>
   <div id="setup" class="sans"><h3 style="margin-top:0">Set up adding notes</h3>
     <p style="font-size:14px;color:var(--muted)">Paste the GitHub key and press Save. You only need to do this once.</p>
     <input type="password" id="stok" placeholder="GitHub key (starts github_pat_)">
@@ -171,9 +176,25 @@ document.getElementById("f").onsubmit = async e => {
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const numSort = (a, b) => (parseFloat(a.num) - parseFloat(b.num)) || String(a.num).localeCompare(String(b.num), undefined, {numeric:true});
 
+const GROUPS = [["All", () => true], ["Earrings", c => /earring/i.test(c)], ["Necklaces", c => /necklace|chain|set/i.test(c)], ["Bracelets", c => /bracelet/i.test(c)],
+  ["Brooches", c => /brooch|pin/i.test(c)], ["Pendants", c => /pendant/i.test(c)], ["Rings", c => /ring\b/i.test(c) && !/earring/i.test(c)], ["Watches", c => /watch/i.test(c)],
+  ["Other", c => !/earring|necklace|chain|set|bracelet|brooch|pin|pendant|ring\b|watch/i.test(c)]];
+let group = "All", onlyWishes = false;
+const hasWishes = it => entries(it, "wishes").length > 0;
+function chips() {
+  const box = document.getElementById("chips"); box.innerHTML = "";
+  for (const [name] of GROUPS) {
+    const b = document.createElement("button"); b.textContent = name; b.className = name === group ? "on" : "";
+    b.onclick = () => { group = name; chips(); render(); }; box.appendChild(b);
+  }
+  const w = document.createElement("button"); w.textContent = "Has wishes"; w.className = onlyWishes ? "on" : "";
+  w.onclick = () => { onlyWishes = !onlyWishes; chips(); render(); }; box.appendChild(w);
+}
 function render() {
+  if (!document.getElementById("chips").children.length) chips();
+  const inGroup = GROUPS.find(g => g[0] === group)[1];
   const q = document.getElementById("q").value.trim().toLowerCase();
-  shown = items.slice().sort(numSort).filter(it => !q ||
+  shown = items.slice().sort(numSort).filter(it => inGroup(it.category || "") && (!onlyWishes || hasWishes(it))).filter(it => !q ||
     String(it.num).toLowerCase() === q || String(it.num).toLowerCase().startsWith(q) ||
     [it.title, it.description, it.category, it.notes, wishes(it), history(it)].join(" ").toLowerCase().includes(q));
   document.getElementById("count").textContent = `${shown.length} of ${items.length} pieces`;
@@ -184,7 +205,7 @@ function render() {
   }), {rootMargin:"400px"});
   shown.forEach((it, i) => {
     const c = document.createElement("div"); c.className = "card";
-    c.innerHTML = `<img class="thumb" alt=""><div class="meta"><span class="num">No. ${esc(it.num)}</span><div class="title">${esc(it.title)}</div></div>`;
+    c.innerHTML = `<img class="thumb" alt=""><div class="meta"><span class="num">No. ${esc(it.num)}</span><div class="title">${esc(it.title)}</div>${hasWishes(it) ? '<span class="wbadge">Wishes added</span>' : ""}</div>`;
     const im = c.querySelector("img");
     if (it.photos[0]) { im.dataset.n = it.photos[0].t; io.observe(im); }
     c.onclick = () => open(i); g.appendChild(c);
@@ -217,7 +238,7 @@ function open(i) {
   document.body.style.overflow = "hidden";
   show(it, 0);
 }
-function close() { document.getElementById("view").style.display = "none"; document.body.style.overflow = ""; }
+function close() { document.getElementById("view").style.display = "none"; document.body.style.overflow = ""; const y = scrollY; render(); scrollTo(0, y); }
 document.getElementById("x").onclick = close;
 document.getElementById("prev").onclick = () => open((cur - 1 + shown.length) % shown.length);
 document.getElementById("next").onclick = () => open((cur + 1) % shown.length);
