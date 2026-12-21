@@ -179,7 +179,7 @@ const numSort = (a, b) => (parseFloat(a.num) - parseFloat(b.num)) || String(a.nu
 const GROUPS = [["All", () => true], ["Earrings", c => /earring/i.test(c)], ["Necklaces", c => /necklace|chain|set/i.test(c)], ["Bracelets", c => /bracelet/i.test(c)],
   ["Brooches", c => /brooch|pin/i.test(c)], ["Pendants", c => /pendant/i.test(c)], ["Rings", c => /ring\b/i.test(c) && !/earring/i.test(c)], ["Watches", c => /watch/i.test(c)],
   ["Other", c => !/earring|necklace|chain|set|bracelet|brooch|pin|pendant|ring\b|watch/i.test(c)]];
-let group = "All", onlyWishes = false;
+let group = "All", onlyWishes = false; const CHIPS = true;
 const hasWishes = it => entries(it, "wishes").length > 0;
 function chips() {
   const box = document.getElementById("chips"); box.innerHTML = "";
@@ -191,7 +191,7 @@ function chips() {
   w.onclick = () => { onlyWishes = !onlyWishes; chips(); render(); }; box.appendChild(w);
 }
 function render() {
-  if (!document.getElementById("chips").children.length) chips();
+  if (CHIPS && !document.getElementById("chips").children.length) chips();
   const inGroup = GROUPS.find(g => g[0] === group)[1];
   const q = document.getElementById("q").value.trim().toLowerCase();
   shown = items.slice().sort(numSort).filter(it => inGroup(it.category || "") && (!onlyWishes || hasWishes(it))).filter(it => !q ||
